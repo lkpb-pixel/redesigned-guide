@@ -119,6 +119,7 @@
             <textarea id="chatInput" rows="3" placeholder="Conte o que aconteceu…"></textarea>
           </div>
           <div class="form-grid"><label class="field"><span>Conta ou cartão</span><select id="transactionAccount"><option value="">Detectar pelo texto</option></select></label><label class="field"><span>Data do lançamento / primeira parcela</span><input id="transactionDate" type="date" required></label></div>
+          <label class="field"><span>Modalidade de pagamento</span><select id="transactionMethod"><option value="">Detectar automaticamente / à vista</option><option>Cartão de crédito</option><option>Promissória</option><option>Boleto</option><option>Crediário</option></select></label><p class="muted">Para parcelar, informe o valor total e a quantidade (ex.: comprei 1200 em 6x no boleto). A data acima será o primeiro vencimento. Não lance novamente a fatura se as compras já foram registradas.</p>
           <div id="parsePreview" class="parse-preview hidden"></div>
           <button id="sendBtn" class="btn primary full">Registrar lançamento</button>
           <div id="chatMsg" class="inline-message hidden"></div>
@@ -148,6 +149,7 @@
       <section id="tab-plan" class="tab">
         <div class="section-head"><div><span class="eyebrow">PLANEJAMENTO</span><h2>Planejamento do mês selecionado</h2></div></div>
         <article id="planSummary" class="card plan-summary"></article>
+        <div class="section-head"><h2>Consumo dos orçamentos mensais</h2></div><p class="muted">Limites por categoria e cartão podem se sobrepor; o saldo projetado reserva o maior saldo restante, sem somar a mesma previsão duas vezes.</p><div id="consumptionList" class="card"></div>
         <article class="card">
           <div class="form-grid">
             <label class="field"><span>Renda mensal prevista</span><input id="incomePlanInput" inputmode="decimal" placeholder="0,00"></label>
@@ -169,12 +171,13 @@
         <div class="section-head"><h2>Contas a pagar · <span id="billMonthLabel"></span></h2></div>
         <p class="muted">As pendências anteriores continuam aqui até serem pagas, sem duplicação. As recorrências são lançadas automaticamente ao abrir o mês.</p>
         <div id="billsList" class="card"></div>
+        <div class="section-head"><h2>Parcelas e compras a pagar</h2></div><div id="debtList" class="card"></div>
         <details class="card finance-details"><summary>Cadastrar ou editar conta fixa</summary>
           <form id="billForm"><input id="billId" type="hidden"><div class="form-grid">
             <label class="field"><span>Nome</span><input id="billName" maxlength="80" required placeholder="Aluguel, energia, internet…"></label>
             <label class="field"><span>Categoria</span><select id="billCategory"><option value="">Identificar automaticamente</option></select><small id="billCategoryHint" class="muted" aria-live="polite"></small></label>
             <label class="field"><span>Valor</span><input id="billAmount" inputmode="decimal" required></label>
-            <label class="field"><span>Primeiro vencimento</span><input id="billStart" type="date" min="2000-01-01" max="2100-12-31" required></label>
+            <label class="field"><span>Primeiro vencimento / mês inicial</span><input id="billStart" type="date" min="2000-01-01" max="2100-12-31" required></label>
             <label class="field"><span>Recorrência</span><select id="billInterval"><option value="1">Mensal</option><option value="3">Trimestral</option><option value="12">Anual</option><option value="0">Uma vez</option></select></label>
             <label class="field"><span>Último vencimento (opcional)</span><input id="billEnd" type="date"></label>
             <label class="field"><span>Responsável</span><select id="billResponsible" required></select></label>

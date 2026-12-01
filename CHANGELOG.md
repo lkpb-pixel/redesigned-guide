@@ -17,3 +17,11 @@ Configuração necessária no Supabase: em Authentication → URL Configuration,
 - Planejamento por mês, com parcelas, reserva e saldo previsto.
 - Dados anteriores preservados; novas tabelas com RLS e sincronização Realtime.
 - Validação: 26 testes automatizados, sintaxe JavaScript, testes transacionais com permissões reais no banco e interface em ambiente isolado.
+
+## 2026-11-30 — Consumo mensal e compras parceladas
+
+- Mercado, combustível e cartão de crédito: previsões mensais abatidas pelo consumo registrado, sem somar previsão e despesa efetiva.
+- Limites de categoria e cartão sobrepostos: reserva pelo maior saldo restante entre os grupos; não são limites adicionais independentes.
+- Novas compras a prazo: parcelas com vencimentos e pagamento pendente; modalidades cartão, boleto, promissória e crediário.
+- Registros antigos pagos permanecem intactos. Parcelas antigas sem data de pagamento podem ser conferidas pelo autor.
+- Sem alterações de esquema ou migração de dados. O vínculo preciso com um cartão depende da conta cadastrada.
