@@ -15,10 +15,10 @@ export function monthKey(date = new Date()) {
 }
 
 function detectCategory(text) {
-  const t = text.toLowerCase();
+  const t = text.toLowerCase().replace(/mercado pago/g,'');
   const groups = [
-    ['Mercado',['mercado','supermercado','atacadao','atacadão','alimentação','alimentacao']],
-    ['Combustível',['combustível','combustivel','gasolina','etanol','diesel','posto']],
+    ['Mercado',['mercado','supermercado','atacadao','atacadão','alimentação','alimentacao','feira','hortifruti','mercearia']],
+    ['Combustível',['combustível','combustivel','gasolina','etanol','diesel','posto','abastecimento','abasteci']],
     ['Restaurante',['restaurante','lanche','ifood','pizza','hamburguer','hambúrguer']],
     ['Casa',['aluguel','energia','luz','água','agua','internet','condomínio','condominio']],
     ['Saúde',['farmácia','farmacia','médico','medico','consulta','remédio','remedio']],
