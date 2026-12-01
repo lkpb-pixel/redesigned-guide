@@ -185,3 +185,9 @@ export function futureProjectSummary(projects){
  const approved=sum(open.filter(p=>p.status!=='pending'));
  return {pending,approved,unknown:open.filter(p=>p.amount==null).length,openTotal:Math.round((pending+approved)*100)/100,completed:sum(projects.filter(p=>p.status==='completed'))};
 }
+export function resourceSummary(items){
+ const outstanding=kind=>sum(items.filter(i=>i.kind===kind&&i.amount!=null).map(i=>({amount:Math.max(0,Number(i.amount)-Number(i.settled_amount||0))})));
+ const settled=kind=>sum(items.filter(i=>i.kind===kind).map(i=>({amount:i.settled_amount})));
+ const receivables=outstanding('receivable'),debts=outstanding('debt');
+ return {receivables,debts,received:settled('receivable'),paid:settled('debt'),unknownDebts:items.filter(i=>i.kind==='debt'&&i.amount==null).length,unknownReceivables:items.filter(i=>i.kind==='receivable'&&i.amount==null).length,projectedDifference:Math.round((receivables-debts)*100)/100};
+}
