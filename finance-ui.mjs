@@ -1,5 +1,5 @@
 import {normalizeMoney} from './core.mjs';
-import {monthlySummary,visibleBills,paymentLabel,validMonth,billCategories,detectBillCategory,displayBillCategory} from './finance-core.mjs';
+import {monthlySummary,visibleBills,paymentLabel,validMonth,billCategories,detectBillCategory,displayBillCategory,consumptionBudgets,installmentDebts,isConsumptionBudget} from './finance-core.mjs';
 export function setupFinance({supabase,state,$,escapeHtml:esc,money,localISO,loadData,toast}){
  const memberName=id=>state.members.find(m=>m.user_id===id)?.display_name||'Membro';
  const accountLabel=a=>`${a.name} · ${a.owner_user_id?memberName(a.owner_user_id):'Casal'}`;
@@ -16,8 +16,17 @@ export function setupFinance({supabase,state,$,escapeHtml:esc,money,localISO,loa
   options('billAccount','<option value="">Sem conta definida</option>'+accounts);
   options('transactionAccount','<option value="">Detectar pelo texto</option>'+accounts);
   options('editRegisteredAccount','<option value="">Conta informada no texto</option>'+accounts);
-  const summary=monthlySummary(state.transactions,state.settings,state.selectedMonth);
-  const metrics=[['Receita prevista / realizada',summary.expectedIncome],['Despesas fixas',summary.fixed],['Parcelas',summary.installments],['Outros gastos',summary.variable],['Atrasadas de meses anteriores',summary.overdue],['Atrasadas pagas neste mês',summary.carriedPayments],['Reserva',summary.reserve],['Saldo previsto',summary.balance]];
+  const summary=monthlySummary(state.transactions,state.settings,state.selectedMonth,state.accounts);
+  const metrics=[['Receita prevista / realizada',summary.expectedIncome],['Despesas fixas',summary.fixed],['Parcelas',summary.installments],['Outros gastos',summary.variable],['Reserva restante de consumo',summary.consumptionRemaining],['Atrasadas de meses anteriores',summary.overdue],['Atrasadas pagas neste mês',summary.carriedPayments],['Reserva',summary.reserve],['Saldo previsto',summary.balance]];
+  const budgets=consumptionBudgets(state.transactions,state.selectedMonth,state.accounts);
+  $('consumptionList').innerHTML=budgets.map(b=>{
+   const title=b.category+(b.account_id?' · '+(state.accounts.find(a=>a.id===b.account_id)?.name||'Cartão'):'');
+   return '<article class="finance-row"><div><strong>'+esc(title)+'</strong><div class="muted">Previsto '+money(b.planned)+' · Consumido '+money(b.spent)+'</div><div class="progress"><div class="progress-fill" style="width:'+Math.min(100,b.planned?b.spent/b.planned*100:0)+'%"></div></div></div><div><strong>'+money(b.over||b.remaining)+'</strong><div class="muted">'+(b.over?'Excedido':'Disponível')+'</div></div></article>';
+  }).join('')||'<p class="empty-state">Cadastre previsões de mercado, combustível ou cartão na aba Contas.</p>';
+  const debts=installmentDebts(state.transactions,state.accounts);
+  const debtTotal=debts.reduce((s,t)=>s+Number(t.amount||0),0);
+  $('debtList').innerHTML='<p><strong>Saldo devedor: '+money(debtTotal)+'</strong></p>'+debts.map(t=>'<article class="finance-row"><div><strong>'+esc(t.description)+'</strong><div class="muted">'+esc(t.account)+' · '+esc(t.occurred_on.split('-').reverse().join('/'))+(t.installment_total>1?' · '+t.installment_number+'/'+t.installment_total:'')+'</div><span class="badge '+(t.occurred_on<localISO()?'danger':'warning')+'">'+(t.occurred_on<localISO()?'Atrasada':'Pendente')+'</span></div><div><strong>'+money(t.amount)+'</strong>'+(t.created_by===state.user?.id?'<button class="btn soft" data-debt="'+esc(t.id)+'">Marcar paga</button>':'')+'</div></article>').join('');
+  $('debtList').querySelectorAll('[data-debt]').forEach(b=>b.onclick=()=>openPayment(b.dataset.debt));
   $('planSummary').innerHTML=metrics.map(([label,value])=>`<div class="plan-total"><span>${label}</span><strong>${money(value)}</strong></div>`).join('');
   $('overdueNotice').textContent=summary.overdue>0?`${money(summary.overdue)} em contas de meses anteriores ainda não pagas.`:'';
   $('overdueNotice').classList.toggle('hidden',summary.overdue===0);
@@ -42,7 +51,7 @@ export function setupFinance({supabase,state,$,escapeHtml:esc,money,localISO,loa
  async function toggle(table,rows,id,button){const row=rows.find(x=>x.id===id);if(!row)return;button.disabled=true;try{await save(table,id,{active:!row.active});await loadData({quiet:true});}catch(e){toast(e.message);}finally{button.disabled=false;}}
  function editAccount(id){const a=state.accounts.find(a=>a.id===id);$('accountId').value=a.id;$('accountName').value=a.name;$('accountKind').value=a.kind;$('accountOwner').value=a.owner_user_id||'';$('accountForm').closest('details').open=true;$('accountForm').scrollIntoView({behavior:'smooth'});$('accountName').focus();}
  function editBill(id){const b=state.bills.find(b=>b.id===id);$('billId').value=b.id;$('billName').value=b.name;$('billCategory').value=b.category==='Casa'?'':b.category||'';updateBillCategoryHint();$('billAmount').value=Number(b.amount).toFixed(2).replace('.',',');$('billStart').value=b.starts_on;$('billEnd').value=b.ends_on||'';$('billInterval').value=b.interval_months;$('billResponsible').value=b.responsible_user_id;$('billAccount').value=b.account_id||'';$('billForm').closest('details').open=true;$('billForm').scrollIntoView({behavior:'smooth'});$('billName').focus();}
- function openPayment(id){const t=state.transactions.find(t=>t.id===id);if(!t)return;$('paymentMsg').textContent='';$('paymentId').value=id;$('paymentTitle').textContent=t.description;$('paymentDate').value=t.paid_on||localISO();$('paymentDate').max=localISO();$('paymentDate').disabled=t.payment_status==='paid';$('paymentSave').textContent=t.payment_status==='paid'?'Confirmar: voltar a pendente':'Confirmar pagamento';$('paymentDialog').showModal();}
+ function openPayment(id){const t=state.transactions.find(t=>t.id===id);if(!t||isConsumptionBudget(t))return;$('paymentMsg').textContent='';$('paymentId').value=id;$('paymentTitle').textContent=t.description;$('paymentDate').value=t.paid_on||localISO();$('paymentDate').max=localISO();$('paymentDate').disabled=t.payment_status==='paid';$('paymentSave').textContent=t.payment_status==='paid'?'Confirmar: voltar a pendente':'Confirmar pagamento';$('paymentDialog').showModal();}
  $('paymentForm').addEventListener('submit',async e=>{e.preventDefault();const t=state.transactions.find(t=>t.id===$('paymentId').value);if(!t)return;const button=$('paymentSave');button.disabled=true;try{
   if(!navigator.onLine)throw new Error('Conecte-se à internet para salvar.');
   const paid=t.payment_status!=='paid';const date=$('paymentDate').value;if(paid&&(!date||date>localISO()))throw new Error('Escolha uma data de pagamento até hoje.');
@@ -54,7 +63,8 @@ export function setupFinance({supabase,state,$,escapeHtml:esc,money,localISO,loa
  $('billForm').addEventListener('submit',async e=>{e.preventDefault();const button=$('saveBill');button.disabled=true;try{
   const amount=normalizeMoney($('billAmount').value);if(!(amount>0))throw new Error('Informe um valor maior que zero.');
   const start=$('billStart').value,end=$('billEnd').value;if(!start||(end&&end<start))throw new Error('Confira as datas de início e fim.');
-  await save('recurring_bills',$('billId').value,{name:$('billName').value.trim(),category:$('billCategory').value||detectBillCategory($('billName').value),amount,starts_on:start,ends_on:end||null,interval_months:Number($('billInterval').value),responsible_user_id:$('billResponsible').value,account_id:$('billAccount').value||null});
+  const category=$('billCategory').value||detectBillCategory($('billName').value);if(category==='Cartão de crédito'&&$('billAccount').value&&!state.accounts.some(a=>a.id===$('billAccount').value&&a.kind==='card'))throw new Error('Selecione um cartão ou deixe sem conta definida para prever todos os cartões.');
+  await save('recurring_bills',$('billId').value,{name:$('billName').value.trim(),category,amount,starts_on:start,ends_on:end||null,interval_months:Number($('billInterval').value),responsible_user_id:$('billResponsible').value,account_id:$('billAccount').value||null});
   $('billForm').reset();$('billId').value='';updateBillCategoryHint();$('billStart').value=localISO();await loadData({quiet:true});toast('Conta fixa salva.');
  }catch(error){$('billMsg').textContent=error.message;}finally{button.disabled=false;}});
  for(const id of ['account','bill'])$(id+'Cancel').onclick=()=>{$(id+'Form').reset();$(id+'Id').value='';if(id==='bill')updateBillCategoryHint();};
