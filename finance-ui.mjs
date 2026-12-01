@@ -1,5 +1,5 @@
 import {normalizeMoney} from './core.mjs';
-import {monthlySummary,visibleBills,paymentLabel,validMonth,billCategories,detectBillCategory,displayBillCategory,consumptionBudgets,installmentDebts,isConsumptionBudget,isDeferredExpense,incomeProgress,fundingSource,overduePlanRows} from './finance-core.mjs';
+import {monthlySummary,visibleBills,paymentLabel,validMonth,billCategories,detectBillCategory,displayBillCategory,consumptionBudgets,installmentDebts,isConsumptionBudget,isDeferredExpense,incomeProgress,fundingSource,overduePlanRows,futureProjectSummary} from './finance-core.mjs';
 export function setupFinance({supabase,state,$,escapeHtml:esc,money,localISO,loadData,toast}){
  const memberName=id=>state.members.find(m=>m.user_id===id)?.display_name||'Membro';
  const accountLabel=a=>`${a.name} · ${a.owner_user_id?memberName(a.owner_user_id):'Casal'}`;
@@ -21,7 +21,7 @@ export function setupFinance({supabase,state,$,escapeHtml:esc,money,localISO,loa
   const metrics=[['Receita prevista',income.planned],['Receita recebida',income.received],['Falta receber',income.remaining],['Receita considerada no plano',summary.expectedIncome],['Despesas fixas',summary.fixed],['Parcelas',summary.installments],['Outros gastos',summary.variable],['Reserva restante de consumo',summary.consumptionRemaining],['Dívidas anteriores ainda pendentes',summary.overdue],['Quitação prevista neste mês (atrasadas)',summary.scheduledOverdue],['Atrasadas pagas neste mês',summary.carriedPayments],['Reserva',summary.reserve],['Saldo previsto',summary.balance]];
   const fundingRows=[['Salários',summary.salary,Number(state.settings.monthly_income||0)],['Outros recebimentos',summary.other,Number(state.settings.other_income||0)]];
   $('fundingPlan').innerHTML=fundingRows.map(([label,s,planned])=>`<article class="finance-row"><div><strong>${label}</strong><div class="muted">Previsto ${money(planned)} · Recebido ${money(s.income)} · Falta receber ${money(Math.max(0,planned-s.income))}</div><div class="muted">Compromissos ${money(s.committed)} · Reserva ${money(s.reserve)}</div></div><div><strong>${money(s.balance)}</strong><div class="muted">${s.balance<0?'Déficit previsto':'Saldo previsto'}</div></div></article>`).join('');
-  renderOverduePlan();
+  renderOverduePlan();renderFutureProjects();
   const budgets=consumptionBudgets(state.transactions,state.selectedMonth,state.accounts);
   $('consumptionList').innerHTML=budgets.map(b=>{
    const title=b.category+(b.account_id?' · '+(state.accounts.find(a=>a.id===b.account_id)?.name||'Cartão'):'');
@@ -65,6 +65,33 @@ export function setupFinance({supabase,state,$,escapeHtml:esc,money,localISO,loa
  async function toggle(table,rows,id,button){const row=rows.find(x=>x.id===id);if(!row)return;button.disabled=true;try{await save(table,id,{active:!row.active});await loadData({quiet:true});}catch(e){toast(e.message);}finally{button.disabled=false;}}
  function editAccount(id){const a=state.accounts.find(a=>a.id===id);$('accountId').value=a.id;$('accountName').value=a.name;$('accountKind').value=a.kind;$('accountOwner').value=a.owner_user_id||'';$('accountForm').closest('details').open=true;$('accountForm').scrollIntoView({behavior:'smooth'});$('accountName').focus();}
  function editBill(id){const b=state.bills.find(b=>b.id===id);$('billId').value=b.id;$('billName').value=b.name;$('billCategory').value=b.category==='Casa'?'':b.category||'';$('billFunding').value=fundingSource(b);updateBillCategoryHint();$('billAmount').value=Number(b.amount).toFixed(2).replace('.',',');$('billStart').value=b.starts_on;$('billEnd').value=b.ends_on||'';$('billInterval').value=b.interval_months;$('billResponsible').value=b.responsible_user_id;$('billAccount').value=b.account_id||'';$('billForm').closest('details').open=true;$('billForm').scrollIntoView({behavior:'smooth'});$('billName').focus();}
+
+
+ const futureStatusLabels={pending:'Aguardando aprovação',approved:'Aprovado — a executar',in_progress:'Em andamento',completed:'Concluído',cancelled:'Cancelado'};
+ function renderFutureProjects(){
+  const projects=state.futureProjects||[],tot=futureProjectSummary(projects);
+  $('futureSummary').innerHTML=[['Aguardando aprovação',tot.pending],['Aprovados / em andamento',tot.approved],['Total previsto em aberto',tot.openTotal],['Concluídos (estimativa)',tot.completed]].map(([label,value])=>'<div class="plan-total"><span>'+label+'</span><strong>'+money(value)+'</strong></div>').join('')+'<p class="muted">'+tot.unknown+' previsão(ões) em aberto sem valor definido.</p>';
+  $('futureList').innerHTML=projects.map(p=>'<article class="finance-row"><div><strong>'+esc(p.name)+'</strong><div class="muted">'+esc(p.category||'Sem categoria')+' · '+esc(p.funding_source==='other'?'Outros recebimentos':p.funding_source==='salary'?'Salários':'Fonte a definir')+' · '+esc(p.target_month?p.target_month.slice(0,7).split('-').reverse().join('/'):'Mês a definir')+'</div><span class="badge '+(p.status==='completed'?'success':p.status==='cancelled'?'neutral':'warning')+'">'+esc(futureStatusLabels[p.status])+'</span>'+(p.next_action?'<p class="muted">'+esc(p.next_action)+'</p>':'')+'</div><div><strong>'+(p.amount==null?'A verificar':money(p.amount))+'</strong><button class="btn soft" data-future-edit="'+esc(p.id)+'">Editar</button></div></article>').join('')||'<p class="empty-state">Nenhuma previsão cadastrada.</p>';
+  $('futureList').querySelectorAll('[data-future-edit]').forEach(b=>b.onclick=()=>editFutureProject(b.dataset.futureEdit));
+ }
+ function editFutureProject(id){
+  const p=state.futureProjects.find(p=>p.id===id);if(!p)return;
+  $('futureId').value=p.id;$('futureName').value=p.name;$('futureAmount').value=p.amount==null?'':Number(p.amount).toFixed(2).replace('.',',');$('futureCategory').value=p.category||'';$('futureFunding').value=p.funding_source;$('futureMonth').value=String(p.target_month||'').slice(0,7);$('futureStatus').value=p.status;$('futureAction').value=p.next_action||'';
+  $('futureDetails').open=true;$('futureForm').scrollIntoView({behavior:'smooth'});$('futureName').focus();
+ }
+ function clearFutureForm(){$('futureForm').reset();$('futureId').value='';$('futureMsg').textContent='';}
+ $('futureCancel').onclick=clearFutureForm;
+ $('futureForm').addEventListener('submit',async e=>{
+  e.preventDefault();const button=$('futureSave');button.disabled=true;
+  try{
+   const text=$('futureAmount').value.trim();const amount=text?normalizeMoney(text):null;
+   if(text&&(!(amount>0)||!/^[\d.,\sR$]+$/i.test(text)))throw new Error('Informe um valor positivo ou deixe em branco.');
+   const month=$('futureMonth').value;if(month&&!validMonth(month))throw new Error('Confira o mês pretendido.');
+   const name=$('futureName').value.trim();if(!name)throw new Error('Informe a descrição.');
+   await save('future_projects',$('futureId').value,{name,amount,category:$('futureCategory').value.trim(),funding_source:$('futureFunding').value,target_month:month?month+'-01':null,status:$('futureStatus').value,next_action:$('futureAction').value.trim(),updated_at:new Date().toISOString()});
+   clearFutureForm();await loadData({quiet:true});toast('Previsão salva.');
+  }catch(e){$('futureMsg').textContent=e.message||'Não foi possível salvar.';}finally{button.disabled=false;}
+ });
 
  function renderOverduePlan(){
   const rows=overduePlanRows(state.transactions,localISO(),state.accounts);
