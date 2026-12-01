@@ -179,3 +179,9 @@ export function monthlySummary(transactions,plan,month,accounts=[]){
  const totals={};for(const k of Object.keys(salary))totals[k]=Math.round((salary[k]+other[k])*100)/100;
  return {...totals,salary,other};
 }
+export function futureProjectSummary(projects){
+ const open=projects.filter(p=>['pending','approved','in_progress'].includes(p.status));
+ const pending=sum(open.filter(p=>p.status==='pending'));
+ const approved=sum(open.filter(p=>p.status!=='pending'));
+ return {pending,approved,unknown:open.filter(p=>p.amount==null).length,openTotal:Math.round((pending+approved)*100)/100,completed:sum(projects.filter(p=>p.status==='completed'))};
+}
