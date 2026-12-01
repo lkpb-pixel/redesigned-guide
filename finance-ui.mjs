@@ -1,5 +1,5 @@
 import {normalizeMoney} from './core.mjs';
-import {monthlySummary,visibleBills,paymentLabel,validMonth,billCategories,detectBillCategory,displayBillCategory,consumptionBudgets,installmentDebts,isConsumptionBudget,isDeferredExpense} from './finance-core.mjs';
+import {monthlySummary,visibleBills,paymentLabel,validMonth,billCategories,detectBillCategory,displayBillCategory,consumptionBudgets,installmentDebts,isConsumptionBudget,isDeferredExpense,incomeProgress} from './finance-core.mjs';
 export function setupFinance({supabase,state,$,escapeHtml:esc,money,localISO,loadData,toast}){
  const memberName=id=>state.members.find(m=>m.user_id===id)?.display_name||'Membro';
  const accountLabel=a=>`${a.name} · ${a.owner_user_id?memberName(a.owner_user_id):'Casal'}`;
@@ -17,7 +17,8 @@ export function setupFinance({supabase,state,$,escapeHtml:esc,money,localISO,loa
   options('transactionAccount','<option value="">Detectar pelo texto</option>'+accounts);
   options('editRegisteredAccount','<option value="">Conta informada no texto</option>'+accounts);
   const summary=monthlySummary(state.transactions,state.settings,state.selectedMonth,state.accounts);
-  const metrics=[['Receita prevista / realizada',summary.expectedIncome],['Despesas fixas',summary.fixed],['Parcelas',summary.installments],['Outros gastos',summary.variable],['Reserva restante de consumo',summary.consumptionRemaining],['Atrasadas de meses anteriores',summary.overdue],['Atrasadas pagas neste mês',summary.carriedPayments],['Reserva',summary.reserve],['Saldo previsto',summary.balance]];
+  const income=incomeProgress(state.settings.monthly_income,summary.income);
+  const metrics=[['Receita prevista',income.planned],['Receita recebida',income.received],['Falta receber',income.remaining],['Receita considerada no plano',summary.expectedIncome],['Despesas fixas',summary.fixed],['Parcelas',summary.installments],['Outros gastos',summary.variable],['Reserva restante de consumo',summary.consumptionRemaining],['Atrasadas de meses anteriores',summary.overdue],['Atrasadas pagas neste mês',summary.carriedPayments],['Reserva',summary.reserve],['Saldo previsto',summary.balance]];
   const budgets=consumptionBudgets(state.transactions,state.selectedMonth,state.accounts);
   $('consumptionList').innerHTML=budgets.map(b=>{
    const title=b.category+(b.account_id?' · '+(state.accounts.find(a=>a.id===b.account_id)?.name||'Cartão'):'');
