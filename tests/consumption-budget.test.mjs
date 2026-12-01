@@ -48,3 +48,10 @@ test('food and fuel text identify consumption categories',()=>{
  assert.equal(parseNaturalTransaction('gastei 100 abastecimento').category,'Combustível');
  assert.equal(parseNaturalTransaction('gastei 70 no Mercado Pago').category,'Outros');
 });
+
+test('installment purchase recognizes total, number of payments and modality',()=>{
+ const p=parseNaturalTransaction('comprei 1200 em 6 parcelas no boleto');
+ assert.equal(p.amount,1200);assert.equal(p.installments,6);
+ const p2=parseNaturalTransaction('comprei 6x de 200 na promissória');
+ assert.equal(p2.amount,1200);assert.equal(p2.installments,6);
+});
