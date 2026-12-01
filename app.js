@@ -1,5 +1,5 @@
 import {setupFinance} from './finance-ui.mjs';
-import {monthlySummary,emptyPlan} from './finance-core.mjs';
+import {monthlySummary,emptyPlan,displayBillCategory} from './finance-core.mjs';
 import { APP_URL, setupRecovery } from './auth-recovery.mjs';
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.102.0/+esm';
 import { normalizeMoney, parseNaturalTransaction, splitInstallments, addMonthsClamped, computeDashboard, budgetStatus, filterTransactions, summarizeBy, monthKey } from './core.mjs';
@@ -21,8 +21,9 @@ function message(id,text,type='info'){const el=$(id);el.textContent=text;el.clas
 function clearMessage(id){const el=$(id);el.textContent='';el.className='inline-message hidden'}
 function strongPassword(p){return p.length>=10&&/[a-z]/.test(p)&&/[A-Z]/.test(p)&&/\d/.test(p)&&/[^A-Za-z0-9]/.test(p)}
 function setOnline(){const online=navigator.onLine;$('onlineDot').style.background=online?'#11875d':'#c73b45';$('syncLabel').textContent=online?'Sincronizado':'Sem conexão';$('syncLabel').style.color=online?'':'#c73b45'}
-function activeTransactions(){return state.transactions.filter(t=>!t.deleted_at)}
-function trashTransactions(){return state.transactions.filter(t=>!!t.deleted_at)}
+function categorizedTransaction(t){return {...t,category:displayBillCategory(t)}}
+function activeTransactions(){return state.transactions.filter(t=>!t.deleted_at).map(categorizedTransaction)}
+function trashTransactions(){return state.transactions.filter(t=>!!t.deleted_at).map(categorizedTransaction)}
 function currentMonthTransactions(){const mk=state.selectedMonth;return activeTransactions().filter(t=>String(t.occurred_on).slice(0,7)===mk)}
 function previousMonthExpense(){const d=new Date(`${state.selectedMonth}-01T12:00:00`);d.setMonth(d.getMonth()-1);const mk=monthKey(d);return activeTransactions().filter(t=>String(t.occurred_on).slice(0,7)===mk&&t.kind==='expense').reduce((s,t)=>s+Number(t.amount||0),0)}
 
@@ -32,7 +33,7 @@ function txRow(t,{trash=false}={}){
   const date=new Date(`${t.occurred_on}T12:00:00`).toLocaleDateString('pt-BR');
   const installment=t.installment_total?` · ${t.installment_number}/${t.installment_total}`:'';
   const actions=trash?(author?`<button class="mini-btn" data-restore="${t.id}">Restaurar</button>`:''):(author?`<button class="mini-btn" data-edit="${t.id}">Editar</button><button class="mini-btn" data-delete="${t.id}">Excluir</button>`:'');
-  return `<div class="tx-row"><div class="tx-icon">${categoryEmoji[t.category]||'•'}</div><div class="tx-main"><div class="tx-title">${escapeHtml(t.description||t.category)}</div><div class="tx-meta">${escapeHtml(t.created_by_name)} · ${escapeHtml(t.category)} · ${escapeHtml(t.account)} · ${date}${installment}${t.recurring_bill_id?` · ${t.payment_status==='paid'?'Paga':'Pendente'}`:''}</div></div><div class="tx-right"><div class="tx-amount ${t.kind}">${t.kind==='expense'?'-':'+'}${money(t.amount)}</div><div class="tx-actions">${actions}</div></div></div>`;
+  return `<div class="tx-row"><div class="tx-icon">${categoryEmoji[t.category]||'•'}</div><div class="tx-main"><div class="tx-title">${escapeHtml(t.description||t.category)}</div><div class="tx-meta">${escapeHtml(t.created_by_name)} · ${escapeHtml(t.category)} · ${escapeHtml(t.account)} · ${date}${installment}${t.recurring_bill_id?` · Gasto fixo · ${t.payment_status==='paid'?'Paga':'Pendente'}`:''}</div></div><div class="tx-right"><div class="tx-amount ${t.kind}">${t.kind==='expense'?'-':'+'}${money(t.amount)}</div><div class="tx-actions">${actions}</div></div></div>`;
 }
 function bindTxActions(container){
   container.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>openEdit(b.dataset.edit));
@@ -50,7 +51,7 @@ function drawInsights(dashboard){const current=dashboard.current;const categorie
   else cards.push(`<div class="insight-card"><strong>Primeiro mês em construção</strong><span>Quando houver histórico, a comparação aparece aqui.</span></div>`);
   $('insightGrid').innerHTML=cards.join('');
 }
-function populateCategoryFilter(){const select=$('categoryFilter');const current=select.value;const cats=[...new Set(activeTransactions().map(t=>t.category||'Outros'))].sort((a,b)=>a.localeCompare(b,'pt-BR'));select.innerHTML='<option value="all">Todas categorias</option>'+cats.map(c=>`<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');if([...select.options].some(o=>o.value===current))select.value=current}
+function populateCategoryFilter(){const select=$('categoryFilter');const current=select.value;const cats=[...new Set(activeTransactions().map(t=>t.category||'Outros'))].sort((a,b)=>a.localeCompare(b,'pt-BR'));select.innerHTML='<option value="all">Todas categorias</option><option value="__fixed__">Todos os gastos fixos</option>'+cats.map(c=>`<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join('');if([...select.options].some(o=>o.value===current))select.value=current}
 function drawTransactions(){const all=[...activeTransactions()].sort((a,b)=>String(b.occurred_on).localeCompare(String(a.occurred_on))||String(b.created_at).localeCompare(String(a.created_at)));drawList('recentList',all.slice(0,6));const filtered=filterTransactions(all,{query:$('searchInput').value,kind:$('kindFilter').value,month:$('monthFilter').value,category:$('categoryFilter').value});drawList('allList',filtered);drawList('trashList',trashTransactions().sort((a,b)=>String(b.deleted_at).localeCompare(String(a.deleted_at))),true)}
 function render(){
   const reference=state.selectedMonth===monthKey()?new Date():new Date(`${state.selectedMonth}-01T12:00:00`);
@@ -121,7 +122,7 @@ async function deleteTx(id){if(!confirm('Mover este lançamento para a lixeira?'
 async function restoreTx(id){const{error}=await supabase.from('transactions').update({deleted_at:null,updated_at:new Date().toISOString()}).eq('id',id).eq('created_by',state.user.id);if(error)return toast('Não foi possível restaurar.');await loadData({quiet:true});toast('Lançamento restaurado.')}
 function download(name,content,type){const blob=new Blob([content],{type}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1200)}
 function exportJSON(){download('backup_controle_casal.json',JSON.stringify({exported_at:new Date().toISOString(),members:state.members,month:state.selectedMonth,settings:state.settings,accounts:state.accounts,recurring_bills:state.bills,transactions:activeTransactions(),trash:trashTransactions()},null,2),'application/json')}
-function exportCSV(){const rows=[['data','usuario','tipo','categoria','conta','descricao','valor','status'],...state.transactions.map(t=>[t.occurred_on,t.created_by_name,t.kind,t.category,t.account,t.description,Number(t.amount).toFixed(2).replace('.',','),t.deleted_at?'lixeira':'ativo'])];const csv=rows.map(r=>r.map(x=>`"${String(x??'').replace(/"/g,'""')}"`).join(';')).join('\n');download('lancamentos_controle_casal.csv','\ufeff'+csv,'text/csv;charset=utf-8')}
+function exportCSV(){const rows=[['data','usuario','tipo','categoria','conta','descricao','valor','status'],...state.transactions.map(t=>[t.occurred_on,t.created_by_name,t.kind,displayBillCategory(t),t.account,t.description,Number(t.amount).toFixed(2).replace('.',','),t.deleted_at?'lixeira':'ativo'])];const csv=rows.map(r=>r.map(x=>`"${String(x??'').replace(/"/g,'""')}"`).join(';')).join('\n');download('lancamentos_controle_casal.csv','\ufeff'+csv,'text/csv;charset=utf-8')}
 function setTab(name){document.querySelectorAll('.bottom-nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.id===`tab-${name}`));const titles={home:'Visão do mês',add:'Novo lançamento',transactions:'Histórico',plan:'Planejamento',couple:'Nós dois',bills:'Contas e cartões'};$('pageTitle').textContent=titles[name]||'Controle do Casal';window.scrollTo({top:0,behavior:'smooth'})}
 function setupInstall(){window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();state.installPrompt=e;$('installHelp').textContent='Instalação disponível neste dispositivo.'});$('installBtn').onclick=async()=>{if(state.installPrompt){state.installPrompt.prompt();await state.installPrompt.userChoice;state.installPrompt=null}else if(/iphone|ipad|ipod/i.test(navigator.userAgent))alert('No iPhone: abra no Safari → Compartilhar → Adicionar à Tela de Início.');else alert('Abra o menu do navegador e escolha “Instalar app” ou “Adicionar à tela inicial”.')}}
 function setupVoice(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){$('voiceBtn').style.display='none';return}const rec=new SR();rec.lang='pt-BR';rec.interimResults=false;rec.maxAlternatives=1;$('voiceBtn').onclick=()=>{try{$('voiceBtn').textContent='●';rec.start()}catch{}};rec.onresult=e=>{$('chatInput').value=e.results[0][0].transcript;previewNatural()};rec.onerror=rec.onend=()=>{$('voiceBtn').textContent='🎙'}}
