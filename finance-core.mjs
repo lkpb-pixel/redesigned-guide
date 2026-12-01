@@ -32,7 +32,7 @@ export const billCategories=['Moradia','Mercado','Telefonia','Internet','Assinat
 export function detectBillCategory(name){
  const text=String(name??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
  const rules=[
-  ['Cartão de crédito',/\b(cartao(?: de credito)?|fatura|credito)\b/],
+  ['Cartão de crédito',/\b(cartao(?: de credito)?|fatura)\b/],
   ['Mercado',/\b(feira|supermercado|mercado|atacadao|hortifruti|mercearia)\b/],
   ['Internet',/\b(internet|fibra|banda larga|cdinet)\b/],
   ['Telefonia',/\b(claro|vivo|tim|oi|telefonia|celular|telefone)\b/],
@@ -51,7 +51,7 @@ export function detectBillCategory(name){
 }
 export function displayBillCategory(transaction){
  if(!transaction.recurring_bill_id)return transaction.category||'Outros';
- return !transaction.category||transaction.category==='Casa'
+ return !transaction.category||transaction.category==='Casa'||transaction.category==='Gasto fixo'
   ?detectBillCategory(transaction.description):transaction.category;
 }
 
