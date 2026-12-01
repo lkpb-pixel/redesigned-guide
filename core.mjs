@@ -136,7 +136,7 @@ export function filterTransactions(transactions, filters = {}) {
     if (t.deleted_at) return false;
     if (kind !== 'all' && t.kind !== kind) return false;
     if (month && String(t.occurred_on).slice(0,7) !== month) return false;
-    if (category !== 'all' && (t.category||'Outros') !== category) return false;
+    if (category === '__fixed__' ? !t.recurring_bill_id : category !== 'all' && (t.category||'Outros') !== category) return false;
     if (q) {
       const hay = `${t.description||''} ${t.category||''} ${t.account||''} ${t.created_by_name||''}`.toLowerCase();
       if (!hay.includes(q)) return false;
