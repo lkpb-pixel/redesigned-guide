@@ -1,9 +1,13 @@
 import {normalizeMoney} from './core.mjs';
-import {monthlySummary,visibleBills,paymentLabel,validMonth} from './finance-core.mjs';
+import {monthlySummary,visibleBills,paymentLabel,validMonth,billCategories,detectBillCategory,displayBillCategory} from './finance-core.mjs';
 export function setupFinance({supabase,state,$,escapeHtml:esc,money,localISO,loadData,toast}){
  const memberName=id=>state.members.find(m=>m.user_id===id)?.display_name||'Membro';
  const accountLabel=a=>`${a.name} · ${a.owner_user_id?memberName(a.owner_user_id):'Casal'}`;
  function options(id,html){const select=$(id),value=select.value;select.innerHTML=html;if([...select.options].some(o=>o.value===value))select.value=value;}
+ function updateBillCategoryHint(){const name=$('billName').value.trim();$('billCategoryHint').textContent=name?`Categoria: ${$('billCategory').value||detectBillCategory(name)}`:'';}
+ $('billCategory').innerHTML='<option value="">Identificar automaticamente</option>'+billCategories.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
+ $('billName').addEventListener('input',updateBillCategoryHint);
+ $('billCategory').addEventListener('change',updateBillCategoryHint);
  function render(){
   const members=state.members.map(m=>`<option value="${esc(m.user_id)}">${esc(m.display_name)}</option>`).join('');
   options('accountOwner','<option value="">Compartilhada — casal</option>'+members);
@@ -20,10 +24,10 @@ export function setupFinance({supabase,state,$,escapeHtml:esc,money,localISO,loa
   $('billMonthLabel').textContent=state.selectedMonth.split('-').reverse().join('/');
   $('billsList').innerHTML=visibleBills(state.transactions,state.selectedMonth).map(t=>{
    const label=paymentLabel(t,localISO());
-   return `<article class="finance-row"><div><strong>${esc(t.description)}</strong><div class="muted">Vence ${t.occurred_on.split('-').reverse().join('/')} · ${esc(memberName(t.responsible_user_id))} · ${esc(t.account)}</div><span class="badge ${label==='Atrasada'?'danger':label==='Paga'?'success':'warning'}">${label}</span>${t.paid_on?`<small> em ${t.paid_on.split('-').reverse().join('/')}</small>`:''}</div><div><strong>${money(t.amount)}</strong><button class="btn soft" data-pay="${t.id}">${t.payment_status==='paid'?'Desfazer pagamento':'Marcar paga'}</button></div></article>`;
+   return `<article class="finance-row"><div><strong>${esc(t.description)}</strong><div class="muted">Vence ${t.occurred_on.split('-').reverse().join('/')} · ${esc(memberName(t.responsible_user_id))} · ${esc(t.account)} · ${esc(displayBillCategory(t))} · Gasto fixo</div><span class="badge ${label==='Atrasada'?'danger':label==='Paga'?'success':'warning'}">${label}</span>${t.paid_on?`<small> em ${t.paid_on.split('-').reverse().join('/')}</small>`:''}</div><div><strong>${money(t.amount)}</strong><button class="btn soft" data-pay="${t.id}">${t.payment_status==='paid'?'Desfazer pagamento':'Marcar paga'}</button></div></article>`;
   }).join('')||'<p class="empty-state">Nenhuma conta fixa neste mês.</p>';
   $('billsList').querySelectorAll('[data-pay]').forEach(b=>b.onclick=()=>openPayment(b.dataset.pay));
-  $('billTemplates').innerHTML=state.bills.map(b=>`<article class="finance-row"><div><strong>${esc(b.name)}</strong><div class="muted">${money(b.amount)} · ${({0:'Uma vez',1:'Mensal',3:'Trimestral',12:'Anual'})[b.interval_months]} · ${b.active?'Ativa':'Pausada'}</div></div><div class="button-row"><button class="mini-btn" data-edit-bill="${b.id}">Editar</button><button class="mini-btn" data-toggle-bill="${b.id}">${b.active?'Pausar':'Ativar'}</button></div></article>`).join('')||'<p class="empty-state">Cadastre a primeira conta fixa.</p>';
+  $('billTemplates').innerHTML=state.bills.map(b=>`<article class="finance-row"><div><strong>${esc(b.name)}</strong><div class="muted">${money(b.amount)} · ${esc(displayBillCategory({recurring_bill_id:b.id,description:b.name,category:b.category}))} · ${({0:'Uma vez',1:'Mensal',3:'Trimestral',12:'Anual'})[b.interval_months]} · ${b.active?'Ativa':'Pausada'}</div></div><div class="button-row"><button class="mini-btn" data-edit-bill="${b.id}">Editar</button><button class="mini-btn" data-toggle-bill="${b.id}">${b.active?'Pausar':'Ativar'}</button></div></article>`).join('')||'<p class="empty-state">Cadastre a primeira conta fixa.</p>';
   $('billTemplates').querySelectorAll('[data-edit-bill]').forEach(b=>b.onclick=()=>editBill(b.dataset.editBill));
   $('billTemplates').querySelectorAll('[data-toggle-bill]').forEach(b=>b.onclick=()=>toggle('recurring_bills',state.bills,b.dataset.toggleBill,b));
   $('registeredAccounts').innerHTML=state.accounts.map(a=>`<article class="finance-row"><div><strong>${esc(a.name)}</strong><div class="muted">${({bank:'Banco',card:'Cartão',cash:'Dinheiro'})[a.kind]} · ${esc(a.owner_user_id?memberName(a.owner_user_id):'Compartilhada')} · ${a.active?'Ativa':'Arquivada'}</div></div><div class="button-row"><button class="mini-btn" data-edit-account="${a.id}">Editar</button><button class="mini-btn" data-toggle-account="${a.id}">${a.active?'Arquivar':'Ativar'}</button></div></article>`).join('')||'<p class="empty-state">Cadastre um banco, cartão ou carteira.</p>';
@@ -37,7 +41,7 @@ export function setupFinance({supabase,state,$,escapeHtml:esc,money,localISO,loa
  }
  async function toggle(table,rows,id,button){const row=rows.find(x=>x.id===id);if(!row)return;button.disabled=true;try{await save(table,id,{active:!row.active});await loadData({quiet:true});}catch(e){toast(e.message);}finally{button.disabled=false;}}
  function editAccount(id){const a=state.accounts.find(a=>a.id===id);$('accountId').value=a.id;$('accountName').value=a.name;$('accountKind').value=a.kind;$('accountOwner').value=a.owner_user_id||'';$('accountForm').closest('details').open=true;$('accountForm').scrollIntoView({behavior:'smooth'});$('accountName').focus();}
- function editBill(id){const b=state.bills.find(b=>b.id===id);$('billId').value=b.id;$('billName').value=b.name;$('billAmount').value=Number(b.amount).toFixed(2).replace('.',',');$('billStart').value=b.starts_on;$('billEnd').value=b.ends_on||'';$('billInterval').value=b.interval_months;$('billResponsible').value=b.responsible_user_id;$('billAccount').value=b.account_id||'';$('billForm').closest('details').open=true;$('billForm').scrollIntoView({behavior:'smooth'});$('billName').focus();}
+ function editBill(id){const b=state.bills.find(b=>b.id===id);$('billId').value=b.id;$('billName').value=b.name;$('billCategory').value=b.category==='Casa'?'':b.category||'';updateBillCategoryHint();$('billAmount').value=Number(b.amount).toFixed(2).replace('.',',');$('billStart').value=b.starts_on;$('billEnd').value=b.ends_on||'';$('billInterval').value=b.interval_months;$('billResponsible').value=b.responsible_user_id;$('billAccount').value=b.account_id||'';$('billForm').closest('details').open=true;$('billForm').scrollIntoView({behavior:'smooth'});$('billName').focus();}
  function openPayment(id){const t=state.transactions.find(t=>t.id===id);if(!t)return;$('paymentMsg').textContent='';$('paymentId').value=id;$('paymentTitle').textContent=t.description;$('paymentDate').value=t.paid_on||localISO();$('paymentDate').max=localISO();$('paymentDate').disabled=t.payment_status==='paid';$('paymentSave').textContent=t.payment_status==='paid'?'Confirmar: voltar a pendente':'Confirmar pagamento';$('paymentDialog').showModal();}
  $('paymentForm').addEventListener('submit',async e=>{e.preventDefault();const t=state.transactions.find(t=>t.id===$('paymentId').value);if(!t)return;const button=$('paymentSave');button.disabled=true;try{
   if(!navigator.onLine)throw new Error('Conecte-se à internet para salvar.');
@@ -50,10 +54,10 @@ export function setupFinance({supabase,state,$,escapeHtml:esc,money,localISO,loa
  $('billForm').addEventListener('submit',async e=>{e.preventDefault();const button=$('saveBill');button.disabled=true;try{
   const amount=normalizeMoney($('billAmount').value);if(!(amount>0))throw new Error('Informe um valor maior que zero.');
   const start=$('billStart').value,end=$('billEnd').value;if(!start||(end&&end<start))throw new Error('Confira as datas de início e fim.');
-  await save('recurring_bills',$('billId').value,{name:$('billName').value.trim(),amount,starts_on:start,ends_on:end||null,interval_months:Number($('billInterval').value),responsible_user_id:$('billResponsible').value,account_id:$('billAccount').value||null});
-  $('billForm').reset();$('billId').value='';$('billStart').value=localISO();await loadData({quiet:true});toast('Conta fixa salva.');
+  await save('recurring_bills',$('billId').value,{name:$('billName').value.trim(),category:$('billCategory').value||detectBillCategory($('billName').value),amount,starts_on:start,ends_on:end||null,interval_months:Number($('billInterval').value),responsible_user_id:$('billResponsible').value,account_id:$('billAccount').value||null});
+  $('billForm').reset();$('billId').value='';updateBillCategoryHint();$('billStart').value=localISO();await loadData({quiet:true});toast('Conta fixa salva.');
  }catch(error){$('billMsg').textContent=error.message;}finally{button.disabled=false;}});
- for(const id of ['account','bill'])$(id+'Cancel').onclick=()=>{$(id+'Form').reset();$(id+'Id').value='';};
+ for(const id of ['account','bill'])$(id+'Cancel').onclick=()=>{$(id+'Form').reset();$(id+'Id').value='';if(id==='bill')updateBillCategoryHint();};
  $('selectedMonth').value=state.selectedMonth;
  $('selectedMonth').addEventListener('change',async()=>{const m=$('selectedMonth').value;if(!validMonth(m)){$('selectedMonth').value=state.selectedMonth;return;}const previous=state.selectedMonth;$('settingsMsg').textContent='';$('settingsMsg').classList.add('hidden');state.selectedMonth=m;$('monthFilter').value=m;const ok=await loadData();if(ok===false&&state.selectedMonth===m){state.selectedMonth=previous;$('selectedMonth').value=previous;$('monthFilter').value=previous;}});
  $('billStart').value=localISO();

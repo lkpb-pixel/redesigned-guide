@@ -22,3 +22,29 @@ export function monthlySummary(transactions,plan,month){
 }
 export function validMonth(value){return /^(20\d{2}|2100)-(0[1-9]|1[0-2])$/.test(value);}
 export const emptyPlan=()=>({monthly_income:0,monthly_budget:0,protected_reserve:0,large_purchase_alert:300});
+
+export const billCategories=['Moradia','Mercado','Telefonia','Internet','Assinaturas','Veículos','Combustível','Saúde','Educação','Seguros','Restaurante','Lazer','Trabalho','Gasto fixo'];
+export function detectBillCategory(name){
+ const text=String(name??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+ const rules=[
+  ['Mercado',/\b(feira|supermercado|mercado|atacadao|hortifruti|mercearia)\b/],
+  ['Internet',/\b(internet|fibra|banda larga|cdinet)\b/],
+  ['Telefonia',/\b(claro|vivo|tim|oi|telefonia|celular|telefone)\b/],
+  ['Assinaturas',/\b(netflix|streaming[s]?|spotify|prime video|disney|assinatura[s]?|hbo|max)\b/],
+  ['Combustível',/\b(combustivel|gasolina|diesel|etanol|posto)\b/],
+  ['Seguros',/\b(seguro[s]?|seguradora)\b/],
+  ['Veículos',/\b(carro[s]?|veiculo[s]?|moto[s]?|ipva|licenciamento|automovel|oficina)\b/],
+  ['Saúde',/\b(farmacia|medico|medicamento[s]?|consulta|plano de saude|odontologico|dentista)\b/],
+  ['Educação',/\b(escola|creche|faculdade|curso|mensalidade escolar)\b/],
+  ['Moradia',/\b(energia|luz|agua|hidrofort|aluguel|condominio|iptu|gas|moradia|casa)\b/],
+  ['Restaurante',/\b(restaurante|ifood|lanche|pizza)\b/],
+  ['Lazer',/\b(lazer|cinema|academia|viagem)\b/],
+  ['Trabalho',/\b(trabalho|obra|escritorio|empresa|ferramenta)\b/]
+ ];
+ return rules.find(([,pattern])=>pattern.test(text))?.[0]||'Gasto fixo';
+}
+export function displayBillCategory(transaction){
+ if(!transaction.recurring_bill_id)return transaction.category||'Outros';
+ return !transaction.category||transaction.category==='Casa'
+  ?detectBillCategory(transaction.description):transaction.category;
+}

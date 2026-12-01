@@ -172,6 +172,7 @@
         <details class="card finance-details"><summary>Cadastrar ou editar conta fixa</summary>
           <form id="billForm"><input id="billId" type="hidden"><div class="form-grid">
             <label class="field"><span>Nome</span><input id="billName" maxlength="80" required placeholder="Aluguel, energia, internet…"></label>
+            <label class="field"><span>Categoria</span><select id="billCategory"><option value="">Identificar automaticamente</option></select><small id="billCategoryHint" class="muted" aria-live="polite"></small></label>
             <label class="field"><span>Valor</span><input id="billAmount" inputmode="decimal" required></label>
             <label class="field"><span>Primeiro vencimento</span><input id="billStart" type="date" min="2000-01-01" max="2100-12-31" required></label>
             <label class="field"><span>Recorrência</span><select id="billInterval"><option value="1">Mensal</option><option value="3">Trimestral</option><option value="12">Anual</option><option value="0">Uma vez</option></select></label>
