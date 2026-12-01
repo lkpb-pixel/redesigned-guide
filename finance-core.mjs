@@ -4,7 +4,7 @@ export function paymentLabel(t,today){return t.payment_status==='paid'?'Paga':t.
 export function visibleBills(transactions,month){
  return transactions.filter(t=>!t.deleted_at&&t.recurring_bill_id&&!isConsumptionBudget(t)&&(monthOf(t)===month||(monthOf(t)<month&&(t.payment_status!=='paid'||String(t.paid_on).slice(0,7)===month)))).sort((a,b)=>a.occurred_on.localeCompare(b.occurred_on));
 }
-export function monthlySummary(transactions,plan,month,accounts=[]){
+function sourceSummary(transactions,plan,month,accounts=[]){
  const budgets=consumptionBudgets(transactions,month,accounts);
  const categoryRemaining=sum(budgets.filter(b=>b.category!=='Cartão de crédito').map(b=>({amount:b.remaining})));
  const specificCardRemaining=sum(budgets.filter(b=>b.category==='Cartão de crédito'&&b.account_id).map(b=>({amount:b.remaining})));
@@ -12,21 +12,22 @@ export function monthlySummary(transactions,plan,month,accounts=[]){
  const consumptionRemaining=Math.max(categoryRemaining,specificCardRemaining,generalCardRemaining);
  const active=transactions.filter(t=>!t.deleted_at&&!isConsumptionBudget(t));
  const current=active.filter(t=>monthOf(t)===month);
- const expenses=current.filter(t=>t.kind==='expense');
+ const expenses=current.filter(t=>t.kind==='expense'&&!(t.payment_status==='pending'&&plannedMonth(t)>month));
  const fixed=sum(expenses.filter(t=>t.recurring_bill_id));
  const installments=sum(expenses.filter(t=>!t.recurring_bill_id&&t.installment_total>1));
  const variable=sum(expenses.filter(t=>!t.recurring_bill_id&&!(t.installment_total>1)));
  const prior=active.filter(t=>(t.recurring_bill_id||isDeferredExpense(t,accounts))&&monthOf(t)<month);
  const overdue=sum(prior.filter(t=>t.payment_status!=='paid'));
+ const scheduledOverdue=sum(prior.filter(t=>t.payment_status!=='paid'&&(!plannedMonth(t)||plannedMonth(t)<=month)));
  const carriedPayments=sum(prior.filter(t=>t.payment_status==='paid'&&String(t.paid_on).slice(0,7)===month));
  const income=sum(current.filter(t=>t.kind==='income'));
  const expectedIncome=Math.max(Number(plan.monthly_income||0),income);
- const committed=Math.round((fixed+installments+variable+overdue+carriedPayments+consumptionRemaining)*100)/100;
+ const committed=Math.round((fixed+installments+variable+scheduledOverdue+carriedPayments+consumptionRemaining)*100)/100;
  const reserve=Number(plan.protected_reserve||0);
- return {fixed,installments,variable,consumptionRemaining,overdue,carriedPayments,income,expectedIncome,committed,reserve,balance:Math.round((expectedIncome-committed-reserve)*100)/100};
+ return {fixed,installments,variable,consumptionRemaining,overdue,scheduledOverdue,carriedPayments,income,expectedIncome,committed,reserve,balance:Math.round((expectedIncome-committed-reserve)*100)/100};
 }
 export function validMonth(value){return /^(20\d{2}|2100)-(0[1-9]|1[0-2])$/.test(value);}
-export const emptyPlan=()=>({monthly_income:0,monthly_budget:0,protected_reserve:0,large_purchase_alert:300});
+export const emptyPlan=()=>({monthly_income:0,other_income:0,monthly_budget:0,protected_reserve:0,large_purchase_alert:300});
 
 export const billCategories=['Moradia','Mercado','Telefonia','Internet','Assinaturas','Veículos','Combustível','Saúde','Educação','Seguros','Restaurante','Lazer','Trabalho','Cartão de crédito','Gasto fixo'];
 export function detectBillCategory(name){
@@ -164,4 +165,17 @@ export function buildAlerts(transactions,accounts,today,settings={}){
   alerts.push({type:'budget',threshold,title:threshold===100?'Orçamento atingido':'Orçamento acima de 80%',detail:label,amount:b.spent,key:'budget:'+month+':'+b.category+':'+(b.account_id||'')+':'+threshold});
  }
  return alerts.sort((a,b)=>(a.days??999)-(b.days??999));
+}
+
+
+export function fundingSource(t){return t?.funding_source==='other'?'other':'salary';}
+const plannedMonth=t=>String(t.planned_payment_month||'').slice(0,7);
+export function overduePlanRows(transactions,today,accounts=[]){
+ return transactions.filter(t=>!t.deleted_at&&t.kind==='expense'&&t.payment_status==='pending'&&!isConsumptionBudget(t)&&(t.recurring_bill_id||isDeferredExpense(t,accounts))&&t.occurred_on<today).sort((a,b)=>a.occurred_on.localeCompare(b.occurred_on));
+}
+export function monthlySummary(transactions,plan,month,accounts=[]){
+ const salary=sourceSummary(transactions.filter(t=>fundingSource(t)==='salary'),plan,month,accounts);
+ const other=sourceSummary(transactions.filter(t=>fundingSource(t)==='other'),{...plan,monthly_income:plan.other_income||0,protected_reserve:0},month,accounts);
+ const totals={};for(const k of Object.keys(salary))totals[k]=Math.round((salary[k]+other[k])*100)/100;
+ return {...totals,salary,other};
 }
