@@ -45,10 +45,10 @@ function detectAccount(text) {
 }
 
 function extractAmount(raw) {
-  const matches = [...raw.matchAll(/(?:r\$\s*)?(\d{1,3}(?:\.\d{3})*(?:,\d{1,2})|\d+(?:[.,]\d{1,2})?)/gi)];
+  const matches = [...raw.matchAll(/(?:r\$\s*)?(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:[.,]\d{1,2})?)/gi)];
   for (const m of matches) {
     const after = raw.slice((m.index ?? 0) + m[0].length).trimStart();
-    if (/^x\b/i.test(after)) continue;
+    if (/^(?:x\b|parcelas?\b|vezes\b)/i.test(after)) continue;
     const amount = normalizeMoney(m[1]);
     if (amount > 0) return amount;
   }
@@ -58,13 +58,15 @@ function extractAmount(raw) {
 export function parseNaturalTransaction(raw) {
   const original = String(raw ?? '').trim();
   if (!original) return { error: 'Digite um lançamento.' };
-  const amount = extractAmount(original);
+  let amount = extractAmount(original);
   if (!(amount > 0)) return { error: 'Não encontrei o valor.' };
   const t = original.toLowerCase();
   const kind = /(recebi|sal[aá]rio|entrada|ganhei|pagamento recebido|caiu na conta)/i.test(t) ? 'income' : 'expense';
-  const installmentMatch = t.match(/(?:em\s*)?(\d+)\s*x\b/i);
+  const installmentMatch = t.match(/(?:em\s*)?(\d+)\s*(?:x\b|parcelas?\b|vezes\b)/i);
   let installments = kind === 'expense' && installmentMatch ? Number(installmentMatch[1]) : 1;
   if (!Number.isInteger(installments) || installments < 1 || installments > 120) installments = 1;
+  const perPart=t.match(/\b\d+\s*(?:x\b|parcelas?\b|vezes\b)\s+de\s+(?:r\$\s*)?(\d+(?:\.\d{3})*(?:,\d{1,2})?|\d+\.\d{1,2})/i);
+  if(installments>1&&perPart)amount=Math.round(normalizeMoney(perPart[1])*100)*installments/100;
   return {
     kind,
     amount,
