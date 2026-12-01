@@ -96,3 +96,45 @@ export function paymentMethod(text){
  if(/\b(credito|cartao)\b/.test(t)&&!/\bdebito\b/.test(t))return 'Cartão de crédito';
  return '';
 }
+
+const paymentText=s=>String(s||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+export function isExplicitBillPayment(text){
+ const s=paymentText(text).trim();
+ return /\b(paguei|pagamento|quitei|quitacao|liquidei)\b/.test(s)
+ &&!/\b(nao|vou|preciso|devo|agendar|agendei|parcial|adiantamento)\b/.test(s)
+ &&!/\b\d+\s*(?:x\b|parcelas?\b|vezes\b)/.test(s);
+}
+const utilityKind=s=>{
+ const t=paymentText(s);
+ if(/\b(internet|fibra|banda larga|cdinet)\b/.test(t))return 'internet';
+ if(/\b(energia|luz|eletricidade|energisa)\b/.test(t))return 'energia';
+ if(/\b(agua|hidrofort|saneamento)\b/.test(t))return 'agua';
+ if(/\b(aluguel|locacao)\b/.test(t))return 'aluguel';
+ if(/\b(condominio)\b/.test(t))return 'condominio';
+ if(/\b(celular|telefonia|telefone|plano claro|plano vivo|plano tim)\b/.test(t))return 'telefonia';
+ return '';
+};
+function paymentTokens(s){
+ return paymentText(s).match(/[a-z]+/g)?.filter(w=>w.length>=3&&!['paguei','pagamento','quitei','quitacao','liquidei','conta','boleto','pelo','pela','para','com','pix','cartao','credito','debito','dinheiro','mes','hoje','ontem','reais','valor','banco','nubank','inter','referente','deste','desse'].includes(w))||[];
+}
+export function matchBillPayment(text,amount,transactions,date){
+ if(!isExplicitBillPayment(text)||!validMonth(String(date).slice(0,7)))return {status:'none'};
+ const month=String(date).slice(0,7),tokens=paymentTokens(text),kind=utilityKind(text);
+ const matching=transactions.filter(t=>{
+  if(t.deleted_at||t.kind!=='expense'||!t.recurring_bill_id||isConsumptionBudget(t)||monthOf(t)>month)return false;
+  if(t.payment_status==='paid'&&monthOf(t)!==month&&String(t.paid_on).slice(0,7)!==month)return false;
+  const billKind=utilityKind(t.description),billTokens=paymentTokens(t.description);
+  if(kind&&billKind&&kind!==billKind)return false;
+  if(kind&&kind===billKind){
+   const detail=tokens.filter(w=>!['internet','fibra','banda','larga','energia','luz','eletricidade','agua','aluguel','locacao','condominio','celular','telefonia','telefone','plano'].includes(w));
+   return !detail.length||detail.some(w=>billTokens.includes(w));
+  }
+  return tokens.length>0&&tokens.every(w=>billTokens.includes(w));
+ });
+ if(!matching.length)return {status:'none'};
+ const exact=amount>0?matching.filter(t=>Math.round(Number(t.amount)*100)===Math.round(Number(amount)*100)):matching;
+ if(!exact.length)return {status:'amount_mismatch',candidates:matching};
+ if(exact.length!==1)return {status:'ambiguous',candidates:exact};
+ const bill=exact[0];
+ return {status:bill.payment_status==='paid'?'already_paid':'match',bill};
+}
