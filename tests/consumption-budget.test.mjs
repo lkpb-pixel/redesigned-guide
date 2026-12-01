@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { monthlySummary, consumptionBudgets, visibleBills, isConsumptionBudget } from '../finance-core.mjs';
+import { monthlySummary, consumptionBudgets, visibleBills, isConsumptionBudget, installmentDebts, paymentMethod } from '../finance-core.mjs';
 import { parseNaturalTransaction } from '../core.mjs';
 const budget=(amount,month='2026-12',category='Mercado',id='b',account_id=null)=>({id,kind:'expense',recurring_bill_id:id,category,amount,account_id,occurred_on:month+'-12',payment_status:'pending'});
 const spend=(amount,month='2026-12',category='Mercado',account_id=null)=>({kind:'expense',category,amount,account_id,occurred_on:month+'-03'});
@@ -54,4 +54,18 @@ test('installment purchase recognizes total, number of payments and modality',()
  assert.equal(p.amount,1200);assert.equal(p.installments,6);
  const p2=parseNaturalTransaction('comprei 6x de 200 na promissória');
  assert.equal(p2.amount,1200);assert.equal(p2.installments,6);
+});
+
+test('new installment debt status does not count paid or deleted entries and methods are detected',()=>{
+ const a={...spend(100),account:'Promissória',installment_total:3,payment_status:'pending'};
+ const b={...a,amount:50,payment_status:'paid',paid_on:'2026-12-01'};
+ assert.equal(installmentDebts([a,b,{...a,deleted_at:'x'}]).length,1);
+ assert.equal(paymentMethod('comprei em 3x na promissória'),'Promissória');
+ assert.equal(paymentMethod('paguei no cartão de débito'),'');
+ assert.equal(paymentMethod('comprei no boleto'),'Boleto');
+});
+test('old explicitly paid recurring expenses are preserved',()=>{
+ const paid={...budget(300),payment_status:'paid',paid_on:'2026-12-01'};
+ assert.equal(isConsumptionBudget(paid),false);
+ assert.equal(monthlySummary([paid],{},'2026-12').fixed,300);
 });
