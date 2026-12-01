@@ -1,4 +1,4 @@
-const CACHE='controle-casal-v9';
+const CACHE='controle-casal-v10';
 const SHELL=['./','./index.html','./styles.css','./app.js','./core.mjs','./auth-recovery.mjs','./finance-core.mjs','./finance-ui.mjs','./manifest.webmanifest','./icon.svg'];
 self.addEventListener('install',event=>{event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(SHELL)).then(()=>self.skipWaiting()))});
 self.addEventListener('activate',event=>{event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()))});
