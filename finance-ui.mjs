@@ -1,5 +1,5 @@
 import {normalizeMoney} from './core.mjs';
-import {monthlySummary,visibleBills,paymentLabel,validMonth,billCategories,detectBillCategory,displayBillCategory,consumptionBudgets,installmentDebts,isConsumptionBudget} from './finance-core.mjs';
+import {monthlySummary,visibleBills,paymentLabel,validMonth,billCategories,detectBillCategory,displayBillCategory,consumptionBudgets,installmentDebts,isConsumptionBudget,isDeferredExpense} from './finance-core.mjs';
 export function setupFinance({supabase,state,$,escapeHtml:esc,money,localISO,loadData,toast}){
  const memberName=id=>state.members.find(m=>m.user_id===id)?.display_name||'Membro';
  const accountLabel=a=>`${a.name} · ${a.owner_user_id?memberName(a.owner_user_id):'Casal'}`;
@@ -26,6 +26,8 @@ export function setupFinance({supabase,state,$,escapeHtml:esc,money,localISO,loa
   const debts=installmentDebts(state.transactions,state.accounts);
   const debtTotal=debts.reduce((s,t)=>s+Number(t.amount||0),0);
   $('debtList').innerHTML='<p><strong>Saldo devedor: '+money(debtTotal)+'</strong></p>'+debts.map(t=>'<article class="finance-row"><div><strong>'+esc(t.description)+'</strong><div class="muted">'+esc(t.account)+' · '+esc(t.occurred_on.split('-').reverse().join('/'))+(t.installment_total>1?' · '+t.installment_number+'/'+t.installment_total:'')+'</div><span class="badge '+(t.occurred_on<localISO()?'danger':'warning')+'">'+(t.occurred_on<localISO()?'Atrasada':'Pendente')+'</span></div><div><strong>'+money(t.amount)+'</strong>'+(t.created_by===state.user?.id?'<button class="btn soft" data-debt="'+esc(t.id)+'">Marcar paga</button>':'')+'</div></article>').join('');
+  const settled=state.transactions.filter(t=>!t.deleted_at&&isDeferredExpense(t,state.accounts)&&t.payment_status==='paid'&&String(t.occurred_on).slice(0,7)===state.selectedMonth);
+  if(settled.length)$('debtList').insertAdjacentHTML('beforeend','<details><summary>Pagamentos e parcelas antigas deste mês</summary>'+settled.map(t=>'<article class="finance-row"><div><strong>'+esc(t.description)+'</strong><div class="muted">'+esc(t.account)+' · '+esc(t.occurred_on.split('-').reverse().join('/'))+(t.paid_on?' · Paga em '+esc(t.paid_on.split('-').reverse().join('/')):' · Status antigo, sem data de pagamento')+'</div></div><div><strong>'+money(t.amount)+'</strong>'+(t.created_by===state.user?.id?'<button class="btn soft" data-debt="'+esc(t.id)+'">'+(t.paid_on?'Desfazer pagamento':'Definir pendente')+'</button>':'')+'</div></article>').join('')+'</details>');
   $('debtList').querySelectorAll('[data-debt]').forEach(b=>b.onclick=()=>openPayment(b.dataset.debt));
   $('planSummary').innerHTML=metrics.map(([label,value])=>`<div class="plan-total"><span>${label}</span><strong>${money(value)}</strong></div>`).join('');
   $('overdueNotice').textContent=summary.overdue>0?`${money(summary.overdue)} em contas de meses anteriores ainda não pagas.`:'';
