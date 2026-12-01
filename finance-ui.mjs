@@ -1,5 +1,5 @@
 import {normalizeMoney} from './core.mjs';
-import {monthlySummary,visibleBills,paymentLabel,validMonth,billCategories,detectBillCategory,displayBillCategory,consumptionBudgets,installmentDebts,isConsumptionBudget,isDeferredExpense,incomeProgress,fundingSource,overduePlanRows,futureProjectSummary} from './finance-core.mjs';
+import {monthlySummary,visibleBills,paymentLabel,validMonth,billCategories,detectBillCategory,displayBillCategory,consumptionBudgets,installmentDebts,isConsumptionBudget,isDeferredExpense,incomeProgress,fundingSource,overduePlanRows,futureProjectSummary,resourceSummary} from './finance-core.mjs';
 export function setupFinance({supabase,state,$,escapeHtml:esc,money,localISO,loadData,toast}){
  const memberName=id=>state.members.find(m=>m.user_id===id)?.display_name||'Membro';
  const accountLabel=a=>`${a.name} · ${a.owner_user_id?memberName(a.owner_user_id):'Casal'}`;
@@ -21,7 +21,7 @@ export function setupFinance({supabase,state,$,escapeHtml:esc,money,localISO,loa
   const metrics=[['Receita prevista',income.planned],['Receita recebida',income.received],['Falta receber',income.remaining],['Receita considerada no plano',summary.expectedIncome],['Despesas fixas',summary.fixed],['Parcelas',summary.installments],['Outros gastos',summary.variable],['Reserva restante de consumo',summary.consumptionRemaining],['Dívidas anteriores ainda pendentes',summary.overdue],['Quitação prevista neste mês (atrasadas)',summary.scheduledOverdue],['Atrasadas pagas neste mês',summary.carriedPayments],['Reserva',summary.reserve],['Saldo previsto',summary.balance]];
   const fundingRows=[['Salários',summary.salary,Number(state.settings.monthly_income||0)],['Outros recebimentos',summary.other,Number(state.settings.other_income||0)]];
   $('fundingPlan').innerHTML=fundingRows.map(([label,s,planned])=>`<article class="finance-row"><div><strong>${label}</strong><div class="muted">Previsto ${money(planned)} · Recebido ${money(s.income)} · Falta receber ${money(Math.max(0,planned-s.income))}</div><div class="muted">Compromissos ${money(s.committed)} · Reserva ${money(s.reserve)}</div></div><div><strong>${money(s.balance)}</strong><div class="muted">${s.balance<0?'Déficit previsto':'Saldo previsto'}</div></div></article>`).join('');
-  renderOverduePlan();renderFutureProjects();
+  renderOverduePlan();renderFutureProjects();renderResourceItems();
   const budgets=consumptionBudgets(state.transactions,state.selectedMonth,state.accounts);
   $('consumptionList').innerHTML=budgets.map(b=>{
    const title=b.category+(b.account_id?' · '+(state.accounts.find(a=>a.id===b.account_id)?.name||'Cartão'):'');
@@ -68,6 +68,35 @@ export function setupFinance({supabase,state,$,escapeHtml:esc,money,localISO,loa
 
 
  const futureStatusLabels={pending:'Aguardando aprovação',approved:'Aprovado — a executar',in_progress:'Em andamento',completed:'Concluído',cancelled:'Cancelado'};
+
+ function renderResourceItems(){
+  const items=state.resourceItems||[],s=resourceSummary(items);
+  $('resourceSummary').innerHTML=[['Recebimentos pendentes',s.receivables],['Dívidas a quitar',s.debts],['Diferença projetada (valores conhecidos)',s.projectedDifference],['Recebido acumulado',s.received],['Pago acumulado',s.paid]].map(([label,value])=>'<div class="plan-total"><span>'+esc(label)+'</span><strong>'+money(value)+'</strong></div>').join('')+'<p class="muted">'+s.unknownDebts+' dívida(s) e '+s.unknownReceivables+' recebimento(s) sem valor confirmado. Não é saldo em caixa.</p>';
+  for(const [kind,id] of [['receivable','receivablesList'],['debt','conditionalDebtsList']]){
+   $(id).innerHTML=items.filter(i=>i.kind===kind).map(i=>{
+    const balance=i.amount==null?null:Math.max(0,Number(i.amount)-Number(i.settled_amount||0));
+    return '<article class="finance-row"><div><strong>'+esc(i.name)+'</strong><div class="muted">'+esc(i.target_month?i.target_month.slice(0,7).split('-').reverse().join('/'):'Mês a definir')+' · '+(balance===0?'Quitado / recebido':balance===null?'Valor a confirmar':'Pendente')+'</div><div class="muted">'+(i.amount==null?'Total a confirmar':'Total '+money(i.amount))+' · '+(kind==='debt'?'Pago ':'Recebido ')+money(i.settled_amount||0)+'</div>'+(i.note?'<p class="muted">'+esc(i.note)+'</p>':'')+'</div><div><strong>'+(balance==null?'A confirmar':money(balance))+'</strong><button class="btn soft" data-resource-edit="'+esc(i.id)+'">Editar</button></div></article>';
+   }).join('')||'<p class="empty-state">Nenhum registro.</p>';
+   $(id).querySelectorAll('[data-resource-edit]').forEach(b=>b.onclick=()=>editResource(b.dataset.resourceEdit));
+  }
+ }
+ function editResource(id){
+  const i=state.resourceItems.find(i=>i.id===id);if(!i)return;
+  $('resourceId').value=i.id;$('resourceKind').value=i.kind;$('resourceName').value=i.name;$('resourceAmount').value=i.amount==null?'':Number(i.amount).toFixed(2).replace('.',',');$('resourceSettled').value=Number(i.settled_amount||0).toFixed(2).replace('.',',');$('resourceMonth').value=String(i.target_month||'').slice(0,7);$('resourceNote').value=i.note||'';$('resourceDetails').open=true;$('resourceForm').scrollIntoView({behavior:'smooth'});
+ }
+ function clearResourceForm(){$('resourceForm').reset();$('resourceId').value='';$('resourceMsg').textContent='';}
+ $('resourceCancel').onclick=clearResourceForm;
+ $('resourceForm').addEventListener('submit',async e=>{
+  e.preventDefault();const button=$('resourceSave');button.disabled=true;
+  try{
+   const name=$('resourceName').value.trim(),raw=$('resourceAmount').value.trim(),paid=$('resourceSettled').value.trim(),amount=raw?normalizeMoney(raw):null,settled=paid?normalizeMoney(paid):0,month=$('resourceMonth').value;
+   if(!name||(raw&&(!(amount>0)||!/^[\d.,\sR$]+$/i.test(raw)))||(paid&&(!/^[\d.,\sR$]+$/i.test(paid)||settled<0))||(amount==null&&settled>0)||(amount!=null&&settled>amount))throw new Error('Confira o nome, valor total e valor acumulado.');
+   if(month&&!validMonth(month))throw new Error('Confira o mês.');
+   await save('resource_items',$('resourceId').value,{kind:$('resourceKind').value,name,amount,settled_amount:settled,target_month:month?month+'-01':null,note:$('resourceNote').value.trim(),updated_at:new Date().toISOString()});
+   clearResourceForm();await loadData({quiet:true});toast('Registro salvo.');
+  }catch(e){$('resourceMsg').textContent=e.message||'Não foi possível salvar.';}finally{button.disabled=false;}
+ });
+
  function renderFutureProjects(){
   const projects=state.futureProjects||[],tot=futureProjectSummary(projects);
   $('futureSummary').innerHTML=[['Aguardando aprovação',tot.pending],['Aprovados / em andamento',tot.approved],['Total previsto em aberto',tot.openTotal],['Concluídos (estimativa)',tot.completed]].map(([label,value])=>'<div class="plan-total"><span>'+label+'</span><strong>'+money(value)+'</strong></div>').join('')+'<p class="muted">'+tot.unknown+' previsão(ões) em aberto sem valor definido.</p>';
