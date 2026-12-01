@@ -92,11 +92,11 @@
         <div class="metric-grid">
           <article class="metric-card positive"><span>Receita recebida</span><strong id="incomeTotal">R$ 0</strong><small>no mês</small></article>
           <article class="metric-card negative"><span>Gastos</span><strong id="expenseTotal">R$ 0</strong><small>no mês</small></article>
-          <article class="metric-card"><span>Dinheiro livre</span><strong id="freeMoney">R$ 0</strong><small>após reserva</small></article>
+          <article class="metric-card"><span>Saldo salarial previsto</span><strong id="freeMoney">R$ 0</strong><small>após reserva</small></article>
           <article class="metric-card accent"><span>Pode gastar/dia</span><strong id="dailySafe">R$ 0</strong><small id="daysLeft">— dias restantes</small></article>
         </div>
 
-        <article class="card stack"><div class="section-head"><h2>Receita do mês</h2></div><div class="plan-summary"><div class="plan-total"><span>Prevista</span><strong id="incomeExpected">R$ 0</strong></div><div class="plan-total"><span>Falta receber</span><strong id="incomeRemaining">R$ 0</strong></div></div><div class="progress"><div id="incomeProgressBar" class="progress-fill" style="width:0%"></div></div><p id="incomeProgressText" class="muted"></p><small class="muted">O planejamento não soma a previsão com o recebido. Dinheiro livre é uma projeção, não o saldo bancário.</small></article>
+        <article class="card stack"><div class="section-head"><h2>Receita do mês</h2></div><div class="plan-summary"><div class="plan-total"><span>Prevista (total)</span><strong id="incomeExpected">R$ 0</strong></div><div class="plan-total"><span>Falta receber</span><strong id="incomeRemaining">R$ 0</strong></div></div><div class="progress"><div id="incomeProgressBar" class="progress-fill" style="width:0%"></div></div><p id="incomeProgressText" class="muted"></p><small class="muted">O planejamento não soma a previsão com o recebido. Dinheiro livre é uma projeção, não o saldo bancário.</small></article>
         <article class="card hero-card">
           <div class="hero-top"><div><span class="eyebrow">RITMO DO MÊS</span><h2 id="statusText">Configure o orçamento</h2></div><span id="statusBadge" class="badge neutral">—</span></div>
           <p id="statusHint" class="muted">Defina seu limite mensal para acompanhar o ritmo.</p>
@@ -121,6 +121,7 @@
             <textarea id="chatInput" rows="3" placeholder="Conte o que aconteceu…"></textarea>
           </div>
           <div class="form-grid"><label class="field"><span>Conta ou cartão</span><select id="transactionAccount"><option value="">Detectar pelo texto</option></select></label><label class="field"><span>Data do lançamento / primeira parcela</span><input id="transactionDate" type="date" required></label></div>
+          <label class="field"><span>Fonte do recurso</span><select id="transactionFunding"><option value="salary">Salários</option><option value="other">Outros recebimentos</option></select></label>
           <label class="field"><span>Modalidade de pagamento</span><select id="transactionMethod"><option value="">Detectar automaticamente / à vista</option><option>Cartão de crédito</option><option>Promissória</option><option>Boleto</option><option>Crediário</option></select></label><p class="muted">Para parcelar, informe o valor total e a quantidade (ex.: comprei 1200 em 6x no boleto). A data acima será o primeiro vencimento. Não lance novamente a fatura se as compras já foram registradas.</p>
           <div id="parsePreview" class="parse-preview hidden"></div>
           <button id="sendBtn" class="btn primary full">Registrar lançamento</button>
@@ -151,11 +152,14 @@
       <section id="tab-plan" class="tab">
         <div class="section-head"><div><span class="eyebrow">PLANEJAMENTO</span><h2>Planejamento do mês selecionado</h2></div></div>
         <article id="planSummary" class="card plan-summary"></article>
+        <div class="section-head"><h2>Fontes de recursos</h2></div><div id="fundingPlan" class="card"></div><p class="muted">Os compromissos de outros recebimentos não reduzem o orçamento salarial. A reserva protegida é descontada dos salários.</p>
+        <div class="section-head"><h2>Planejamento de contas atrasadas</h2></div><p class="muted">Selecione a fonte e o mês previsto de quitação. O vencimento original e a situação de atraso permanecem até o pagamento. Sem programação, a dívida continua comprometendo o mês.</p><div id="overduePlanList" class="card"></div>
         <div class="section-head"><h2>Consumo dos orçamentos mensais</h2></div><p class="muted">Limites por categoria e cartão podem se sobrepor; o saldo projetado reserva o maior saldo restante, sem somar a mesma previsão duas vezes.</p><div id="consumptionList" class="card"></div>
         <article class="card">
           <div class="form-grid">
-            <label class="field"><span>Renda mensal prevista</span><input id="incomePlanInput" inputmode="decimal" placeholder="0,00"></label>
-            <label class="field"><span>Limite de gastos do mês</span><input id="budgetInput" inputmode="decimal" placeholder="0,00"></label>
+            <label class="field"><span>Salários mensais previstos</span><input id="incomePlanInput" inputmode="decimal" placeholder="0,00"></label>
+            <label class="field"><span>Outros recebimentos previstos no mês</span><input id="otherIncomeInput" inputmode="decimal" placeholder="0,00"></label>
+            <label class="field"><span>Limite de gastos do mês (geral)</span><input id="budgetInput" inputmode="decimal" placeholder="0,00"></label>
             <label class="field"><span>Reserva protegida</span><input id="reserveInput" inputmode="decimal" placeholder="0,00"></label>
             <label class="field"><span>Alerta para compra acima de</span><input id="alertInput" inputmode="decimal" placeholder="300,00"></label>
           </div>
@@ -183,6 +187,7 @@
             <label class="field"><span>Recorrência</span><select id="billInterval"><option value="1">Mensal</option><option value="3">Trimestral</option><option value="12">Anual</option><option value="0">Uma vez</option></select></label>
             <label class="field"><span>Último vencimento (opcional)</span><input id="billEnd" type="date"></label>
             <label class="field"><span>Responsável</span><select id="billResponsible" required></select></label>
+            <label class="field"><span>Fonte de pagamento</span><select id="billFunding"><option value="salary">Salários</option><option value="other">Outros recebimentos</option></select></label>
             <label class="field"><span>Conta ou cartão</span><select id="billAccount"></select></label>
           </div><p class="muted">Editar ou pausar vale para os lançamentos ainda não gerados. Os já gerados preservam valor e vencimento. Dias 29–31 usam o último dia em meses mais curtos.</p>
           <div class="button-row"><button id="saveBill" class="btn primary" type="submit">Salvar conta fixa</button><button id="billCancel" class="btn soft" type="button">Limpar</button></div><p id="billMsg" role="status"></p></form>
@@ -239,6 +244,7 @@
       <div class="form-grid">
         <label class="field"><span>Tipo</span><select id="editKind"><option value="expense">Gasto</option><option value="income">Entrada</option></select></label>
         <label class="field"><span>Valor</span><input id="editAmount" inputmode="decimal" required></label>
+        <label class="field"><span>Fonte do recurso</span><select id="editFunding"><option value="salary">Salários</option><option value="other">Outros recebimentos</option></select></label>
         <label class="field"><span>Categoria</span><input id="editCategory" maxlength="80" required></label>
         <label class="field"><span>Conta cadastrada</span><select id="editRegisteredAccount"></select></label>
         <label class="field"><span>Conta/meio (texto)</span><input id="editAccount" maxlength="80" required></label>
