@@ -1,5 +1,5 @@
 import {setupFinance} from './finance-ui.mjs';
-import {monthlySummary,emptyPlan,displayBillCategory,isConsumptionBudget,paymentMethod,isExplicitBillPayment,matchBillPayment} from './finance-core.mjs';
+import {monthlySummary,emptyPlan,displayBillCategory,isConsumptionBudget,paymentMethod,isExplicitBillPayment,matchBillPayment,incomeProgress,buildAlerts} from './finance-core.mjs';
 import { APP_URL, setupRecovery } from './auth-recovery.mjs';
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.102.0/+esm';
 import { normalizeMoney, parseNaturalTransaction, splitInstallments, addMonthsClamped, computeDashboard, budgetStatus, filterTransactions, summarizeBy, monthKey } from './core.mjs';
@@ -60,12 +60,12 @@ function render(){
   d.freeMoney=Math.max(0,summary.balance);d.dailySafe=d.freeMoney/d.remainingDays;
   d.status=budgetStatus(summary.committed,state.settings.monthly_budget,reference);d.budgetRatio=Number(state.settings.monthly_budget)>0?summary.committed/Number(state.settings.monthly_budget):0;
   $('monthLabel').textContent=reference.toLocaleDateString('pt-BR',{month:'long',year:'numeric'}).replace(/^./,c=>c.toUpperCase());
-  $('incomeTotal').textContent=money(d.income);$('expenseTotal').textContent=money(d.expense);$('freeMoney').textContent=money(d.freeMoney);$('dailySafe').textContent=money(d.dailySafe);$('daysLeft').textContent=`${d.remainingDays} dias restantes`;
+  const income=incomeProgress(state.settings.monthly_income,d.income);$('incomeExpected').textContent=money(income.planned);$('incomeRemaining').textContent=money(income.remaining);$('incomeProgressBar').style.width=`${Math.min(100,income.percent??0)}%`;$('incomeProgressText').textContent=income.percent===null?'Sem previsão cadastrada':`${income.percent.toLocaleString('pt-BR')}% da previsão recebida`;$('incomeTotal').textContent=money(d.income);$('expenseTotal').textContent=money(d.expense);$('freeMoney').textContent=money(d.freeMoney);$('dailySafe').textContent=money(d.dailySafe);$('daysLeft').textContent=`${d.remainingDays} dias restantes`;
   $('statusText').textContent=d.status.label;$('statusHint').textContent=d.status.hint;$('statusBadge').textContent=d.status.label;$('statusBadge').className=`badge ${d.status.tone}`;$('budgetBar').style.width=`${Math.min(100,d.budgetRatio*100)}%`;
   $('budgetUsage').textContent=Number(state.settings.monthly_budget||0)>0?`${Math.round(d.budgetRatio*100)}% do limite usado`:'Sem limite definido';
   const prev=previousMonthExpense();$('monthCompare').textContent=prev>0?`${dashboardDiff(d.expense,prev)}`:'Sem comparação ainda';
   drawInsights(d);populateCategoryFilter();drawTransactions();drawBreakdown('categoryList',summarizeBy(d.current,'category'));drawBreakdown('accountList',summarizeBy(d.current,'account'));drawMembers();drawCoupleSummary();
-  $('incomePlanInput').value=formatInput(state.settings.monthly_income);$('budgetInput').value=formatInput(state.settings.monthly_budget);$('reserveInput').value=formatInput(state.settings.protected_reserve);$('alertInput').value=formatInput(state.settings.large_purchase_alert);setOnline();finance.render();
+  $('incomePlanInput').value=formatInput(state.settings.monthly_income);$('budgetInput').value=formatInput(state.settings.monthly_budget);$('reserveInput').value=formatInput(state.settings.protected_reserve);$('alertInput').value=formatInput(state.settings.large_purchase_alert);setOnline();finance.render();renderNotifications();
 }
 function dashboardDiff(current,prev){const delta=(current-prev)/prev*100;return `${Math.abs(delta).toFixed(0)}% ${delta>=0?'a mais':'a menos'} vs. mês anterior`}
 function formatInput(v){return Number(v||0).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2})}
@@ -161,6 +161,54 @@ function setTab(name){document.querySelectorAll('.bottom-nav button').forEach(b=
 function setupInstall(){window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();state.installPrompt=e;$('installHelp').textContent='Instalação disponível neste dispositivo.'});$('installBtn').onclick=async()=>{if(state.installPrompt){state.installPrompt.prompt();await state.installPrompt.userChoice;state.installPrompt=null}else if(/iphone|ipad|ipod/i.test(navigator.userAgent))alert('No iPhone: abra no Safari → Compartilhar → Adicionar à Tela de Início.');else alert('Abra o menu do navegador e escolha “Instalar app” ou “Adicionar à tela inicial”.')}}
 function setupVoice(){const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SR){$('voiceBtn').style.display='none';return}const rec=new SR();rec.lang='pt-BR';rec.interimResults=false;rec.maxAlternatives=1;$('voiceBtn').onclick=()=>{try{$('voiceBtn').textContent='●';rec.start()}catch{}};rec.onresult=e=>{$('chatInput').value=e.results[0][0].transcript;previewNatural()};rec.onerror=rec.onend=()=>{$('voiceBtn').textContent='🎙'}}
 async function logout(){state.channels.forEach(c=>supabase.removeChannel(c));await supabase.auth.signOut();location.reload()}
+
+
+let notifying=false;
+function notificationKey(){return 'cc-alerts:'+state.user?.id+':'+state.householdId;}
+function localNotificationPrefs(){
+ try{return JSON.parse(localStorage.getItem(notificationKey())||'{}')||{};}catch{return {};}
+}
+function saveNotificationPrefs(prefs){try{localStorage.setItem(notificationKey(),JSON.stringify(prefs));return true;}catch{return false;}}
+function notificationSupported(){return 'Notification'in window&&'serviceWorker'in navigator&&window.isSecureContext;}
+function renderNotifications(){
+ if(!state.user||!state.householdId)return;
+ const alerts=buildAlerts(state.transactions,state.accounts,localISO(),state.selectedMonth===monthKey()?state.settings:{});
+ $('notificationList').innerHTML=alerts.map(a=>'<article class="finance-row"><div><strong>'+escapeHtml(a.title)+'</strong><div class="muted">'+escapeHtml(a.detail)+'</div></div><strong>'+money(a.amount)+'</strong></article>').join('')||'<p class="empty-state">Nenhum alerta de hoje.</p>';
+ const prefs=localNotificationPrefs();
+ $('notificationStatus').textContent=!notificationSupported()?'Notificações do sistema indisponíveis neste navegador.':prefs.enabled&&Notification.permission==='granted'?'Notificações ativadas neste aparelho (com o aplicativo aberto).':Notification.permission==='denied'?'Permissão bloqueada. Altere nas configurações do navegador.':'Notificações desativadas neste aparelho.';
+ if(prefs.enabled)void deliverNotifications(alerts);
+}
+async function deliverNotifications(alerts){
+ if(notifying||!notificationSupported()||Notification.permission!=='granted'||!state.user)return;
+ const scope=notificationKey();
+ const prefs=localNotificationPrefs();
+ if(!prefs.enabled)return;
+ notifying=true;
+ try{
+  const reg=await navigator.serviceWorker.getRegistration();
+  if(!reg?.active||scope!==notificationKey()||!state.user||!localNotificationPrefs().enabled)return;
+  const seen=Object.fromEntries(Object.entries(prefs.seen||{}).filter(([,v])=>Date.now()-v<45*86400000));
+  const pending=alerts.filter(a=>!seen[a.key]);
+  if(!pending.length)return;
+  // One private summary, rather than financial details on the lock screen.
+  await reg.showNotification('Controle do Casal',{body:pending.length===1?'Você tem um novo alerta financeiro. Abra o app para conferir.':pending.length+' novos alertas financeiros. Abra o app para conferir.',tag:'controle-casal-alerts',icon:'./icon.svg'});
+  if(scope===notificationKey()&&state.user&&localNotificationPrefs().enabled){for(const a of pending)seen[a.key]=Date.now();saveNotificationPrefs({enabled:true,seen});}
+ }catch(e){console.warn('Notificação indisponível',e);}
+ finally{notifying=false;}
+}
+$('enableNotifications').onclick=async()=>{
+ if(!state.user||!notificationSupported())return toast('Instale o aplicativo ou use um navegador compatível.');
+ const scope=notificationKey();
+ try{
+  const permission=await Notification.requestPermission();
+  if(scope!==notificationKey()||!state.user)return;
+  if(permission!=='granted'){renderNotifications();return toast('Permissão de notificações não concedida.');}
+  if(!saveNotificationPrefs({...localNotificationPrefs(),enabled:true}))return toast('Não foi possível salvar a preferência neste aparelho.');
+  renderNotifications();toast('Notificações ativadas neste aparelho.');
+ }catch(e){toast('Não foi possível ativar as notificações.');}
+};
+$('disableNotifications').onclick=()=>{if(state.user){saveNotificationPrefs({...localNotificationPrefs(),enabled:false});renderNotifications();toast('Notificações desativadas.');}};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.user)void loadData({quiet:true});});
 
 const finance=setupFinance({supabase,state,$,escapeHtml,money,localISO,loadData,toast});
 $('transactionDate').value=localISO();
