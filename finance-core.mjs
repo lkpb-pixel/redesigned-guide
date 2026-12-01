@@ -138,3 +138,30 @@ export function matchBillPayment(text,amount,transactions,date){
  const bill=exact[0];
  return {status:bill.payment_status==='paid'?'already_paid':'match',bill};
 }
+
+export function incomeProgress(planned,received){
+ planned=Math.max(0,Number(planned)||0);received=Math.max(0,Number(received)||0);
+ return {planned,received,remaining:Math.max(0,Math.round((planned-received)*100)/100),percent:planned?Math.round(received/planned*1000)/10:null};
+}
+export function buildAlerts(transactions,accounts,today,settings={}){
+ const alerts=[],month=String(today).slice(0,7),now=Date.parse(today+'T00:00:00Z');
+ if(!Number.isFinite(now))return alerts;
+ for(const t of transactions){
+  if(t.deleted_at||t.kind!=='expense'||isConsumptionBudget(t))continue;
+  const label=t.description||t.category||'Despesa';
+  const obligation=t.recurring_bill_id||isDeferredExpense(t,accounts);
+  if(obligation&&t.payment_status==='pending'){
+   const days=Math.round((Date.parse(t.occurred_on+'T00:00:00Z')-now)/86400000);
+   if(days<0||days===0||days===1||days===3)alerts.push({type:'due',id:t.id,days,title:days<0?'Conta atrasada':days===0?'Vence hoje':days===1?'Vence amanhã':'Vence em 3 dias',detail:label,amount:Number(t.amount),key:'due:'+t.id+':'+today});
+  }
+  if(obligation&&t.payment_status==='paid'&&t.paid_on===today)alerts.push({type:'paid',id:t.id,title:'Pagamento confirmado',detail:label,amount:Number(t.amount),key:'paid:'+t.id+':'+today});
+  if(!t.recurring_bill_id&&t.occurred_on===today&&Number(settings.large_purchase_alert)>0&&Number(t.amount)>=Number(settings.large_purchase_alert))alerts.push({type:'large',id:t.id,title:'Compra acima do alerta',detail:label,amount:Number(t.amount),key:'large:'+t.id});
+ }
+ for(const b of consumptionBudgets(transactions,month,accounts)){
+  if(b.planned<=0||b.spent/b.planned<0.8)continue;
+  const threshold=b.spent>=b.planned?100:80;
+  const label=b.category+(b.account_id?' · '+(accounts.find(a=>a.id===b.account_id)?.name||'Cartão'):'');
+  alerts.push({type:'budget',threshold,title:threshold===100?'Orçamento atingido':'Orçamento acima de 80%',detail:label,amount:b.spent,key:'budget:'+month+':'+b.category+':'+(b.account_id||'')+':'+threshold});
+ }
+ return alerts.sort((a,b)=>(a.days??999)-(b.days??999));
+}
